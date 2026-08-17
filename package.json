@@ -1,0 +1,52 @@
+{
+  "name": "quickbooks-online-mcp",
+  "version": "1.0.0",
+  "description": "A Model Context Protocol (MCP) server for managing QuickBooks Online operations with secure authentication",
+  "main": "quickbooks_mcp.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "lint": "eslint .",
+    "security-check": "npm audit",
+    "security-fix": "npm audit fix"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nexusct/quickbooks-online-mcp.git"
+  },
+  "keywords": [
+    "quickbooks",
+    "quickbooks-online",
+    "mcp",
+    "model-context-protocol",
+    "oauth2",
+    "intuit",
+    "accounting",
+    "api"
+  ],
+  "author": "Jim Mazza",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/nexusct/quickbooks-online-mcp/issues"
+  },
+  "homepage": "https://github.com/nexusct/quickbooks-online-mcp#readme",
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "eslint": "^8.57.0"
+  },
+  "optionalDependencies": {},
+  "peerDependencies": {},
+  "overrides": {},
+  "files": [
+    "quickbooks_mcp.js",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

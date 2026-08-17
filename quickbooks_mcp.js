@@ -1,5 +1,8 @@
 // QuickBooks Online MCP (Managed Chatbot Program)
 // This script helps interact with QuickBooks Online via the Setup GUI
+// 
+// SECURITY NOTE: This is a client-side implementation for demonstration purposes.
+// In production, implement a secure backend service to handle OAuth flows and token management.
 
 class QuickBooksMCP {
   constructor() {
@@ -14,6 +17,9 @@ class QuickBooksMCP {
       tokenExpiryDate: '',
       isAuthenticated: false
     };
+    
+    this.oauthState = null;
+    this.stateVerified = false;
     
     this.activeTab = 'authentication';
     this.selectedOperation = 'create';
@@ -37,20 +43,32 @@ class QuickBooksMCP {
     this.authInfo.environment = environment;
     this.authInfo.realmId = realmId;
     
-    console.log('Authentication credentials set successfully');
     return true;
   }
   
   saveAuthInfo() {
     try {
-      // In a real implementation, this would be saved securely
-      localStorage.setItem('qbo_auth', JSON.stringify(this.authInfo));
+      // WARNING: localStorage is NOT secure for storing sensitive tokens
+      // Production applications MUST use:
+      // 1. Secure backend services for OAuth flows
+      // 2. HttpOnly, Secure, SameSite cookies for session management
+      // 3. Backend token storage with encryption at rest
+      // 4. Never expose clientSecret or tokens to the frontend
+      
+      const authToSave = {
+        clientId: this.authInfo.clientId,
+        redirectUri: this.authInfo.redirectUri,
+        environment: this.authInfo.environment,
+        realmId: this.authInfo.realmId,
+        isAuthenticated: this.authInfo.isAuthenticated,
+        tokenExpiryDate: this.authInfo.tokenExpiryDate
+      };
+      
+      localStorage.setItem('qbo_auth', JSON.stringify(authToSave));
       this.successMessage = 'Authentication information saved! You need to complete the OAuth flow to get tokens.';
-      console.log(this.successMessage);
       return true;
     } catch (err) {
       this.error = `Error saving authentication: ${err.message}`;
-      console.error(this.error);
       return false;
     }
   }
@@ -58,22 +76,66 @@ class QuickBooksMCP {
   generateAuthUrl() {
     if (!this.authInfo.clientId || !this.authInfo.redirectUri) {
       this.error = 'Client ID and Redirect URI are required';
-      console.error(this.error);
       return null;
     }
     
     const scopes = 'com.intuit.quickbooks.accounting';
-    const state = Math.random().toString(36).substring(2, 15);
-    const authUrl = `https://appcenter.intuit.com/connect/oauth2?client_id=${this.authInfo.clientId}&redirect_uri=${encodeURIComponent(this.authInfo.redirectUri)}&scope=${encodeURIComponent(scopes)}&response_type=code&state=${state}`;
+    
+    // Generate cryptographically secure random state for CSRF protection
+    this.oauthState = this.generateSecureState();
+    this.stateVerified = false;
+    
+    // Store state in sessionStorage (still not ideal for production, but better than nothing)
+    try {
+      sessionStorage.setItem('qbo_oauth_state', this.oauthState);
+    } catch (err) {
+      this.error = 'Unable to store OAuth state. Please enable sessionStorage.';
+      return null;
+    }
+    
+    const authUrl = `https://appcenter.intuit.com/connect/oauth2?client_id=${this.authInfo.clientId}&redirect_uri=${encodeURIComponent(this.authInfo.redirectUri)}&scope=${encodeURIComponent(scopes)}&response_type=code&state=${this.oauthState}`;
     
     this.successMessage = 'Authorization URL generated. Open this URL to authorize the application.';
-    console.log(this.successMessage);
-    console.log('Auth URL:', authUrl);
     
     return authUrl;
   }
+  
+  generateSecureState() {
+    // Generate cryptographically secure random state
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      const array = new Uint8Array(32);
+      crypto.getRandomValues(array);
+      return Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+    // Fallback for older browsers (less secure, but better than Math.random)
+    return Array.from({length: 32}, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  }
+  
+  verifyOAuthState(returnedState) {
+    // Verify the state parameter to prevent CSRF attacks
+    const storedState = sessionStorage.getItem('qbo_oauth_state');
+    
+    if (!storedState || storedState !== returnedState) {
+      this.error = 'OAuth state verification failed. Possible CSRF attack.';
+      this.stateVerified = false;
+      return false;
+    }
+    
+    this.stateVerified = true;
+    sessionStorage.removeItem('qbo_oauth_state');
+    return true;
+  }
 
   setTokens(accessToken, refreshToken, expiryDate) {
+    // WARNING: This method should NEVER be used in production
+    // Tokens must be handled by a secure backend service
+    // Frontend should only receive session cookies
+    
+    if (!this.stateVerified) {
+      this.error = 'OAuth state not verified. Cannot set tokens.';
+      return false;
+    }
+    
     this.authInfo.accessToken = accessToken;
     this.authInfo.refreshToken = refreshToken;
     this.authInfo.tokenExpiryDate = expiryDate;
@@ -82,16 +144,31 @@ class QuickBooksMCP {
     this.saveAuthInfo();
     
     this.successMessage = 'Tokens set successfully!';
-    console.log(this.successMessage);
     return true;
+  }
+  
+  isTokenExpired() {
+    if (!this.authInfo.tokenExpiryDate) {
+      return true;
+    }
+    
+    try {
+      const expiryDate = new Date(this.authInfo.tokenExpiryDate);
+      const now = new Date();
+      // Consider token expired 5 minutes before actual expiry
+      const bufferMs = 5 * 60 * 1000;
+      return (expiryDate.getTime() - bufferMs) <= now.getTime();
+    } catch (err) {
+      return true;
+    }
   }
   
   refreshToken() {
     // This is a stub - in a real implementation, you would call the Intuit refresh token endpoint
-    console.log('Refreshing token...');
+    // SECURITY: Token refresh MUST happen on the backend, never expose refresh tokens to frontend
+    
     if (!this.authInfo.refreshToken) {
       this.error = 'No refresh token available';
-      console.error(this.error);
       return false;
     }
 
@@ -107,7 +184,6 @@ class QuickBooksMCP {
     this.saveAuthInfo();
     
     this.successMessage = 'Token refreshed successfully!';
-    console.log(this.successMessage);
     return true;
   }
   
@@ -195,7 +271,12 @@ class QuickBooksMCP {
   executeOperation() {
     if (!this.authInfo.isAuthenticated && this.authInfo.accessToken === '') {
       this.error = 'Authentication required. Please complete the authentication process first.';
-      console.error(this.error);
+      return null;
+    }
+    
+    // Check token expiry before operations
+    if (this.isTokenExpired()) {
+      this.error = 'Access token has expired. Please refresh your token or re-authenticate.';
       return null;
     }
     
@@ -250,17 +331,13 @@ class QuickBooksMCP {
           throw new Error(`Unsupported operation: ${this.selectedOperation}`);
       }
       
-      console.log('Executing operation:', operationParams);
-      
       // Simulate API response - in a real implementation, this would call the QBO API
       this.results = this.generateMockResponse(operationParams);
       this.successMessage = 'Operation executed successfully!';
-      console.log('Operation results:', this.results);
       
       return this.results;
     } catch (err) {
       this.error = `Error executing operation: ${err.message}`;
-      console.error(this.error);
       return null;
     }
   }
@@ -430,9 +507,42 @@ class QuickBooksMCP {
     return {
       isAuthenticated: this.authInfo.isAuthenticated,
       tokenExpiry: this.authInfo.tokenExpiryDate,
+      tokenExpired: this.isTokenExpired(),
       environment: this.authInfo.environment,
       clientId: this.authInfo.clientId ? '[REDACTED]' : null,
       redirectUri: this.authInfo.redirectUri,
     };
   }
+  
+  clearAuthInfo() {
+    // Clear all authentication data
+    this.authInfo = {
+      clientId: '',
+      clientSecret: '',
+      redirectUri: '',
+      environment: 'sandbox',
+      realmId: '',
+      accessToken: '',
+      refreshToken: '',
+      tokenExpiryDate: '',
+      isAuthenticated: false
+    };
+    
+    this.oauthState = null;
+    this.stateVerified = false;
+    
+    try {
+      localStorage.removeItem('qbo_auth');
+      sessionStorage.removeItem('qbo_oauth_state');
+    } catch (err) {
+      // Ignore errors
+    }
+    
+    return true;
+  }
+}
+
+// Export for use in Node.js or browser environments
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = QuickBooksMCP;
 }
